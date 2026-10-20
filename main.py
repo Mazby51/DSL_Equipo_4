@@ -4,7 +4,8 @@ from ArduinoDSLLexer import ArduinoDSLLexer
 from ArduinoDSLParser import ArduinoDSLParser
 from analizador_semantico import AnalizadorSemantico
 import catalogo_arduino as cat
-
+from generador_cuadruplos import GeneradorCuadruplos
+from generador_llvm import GeneradorLLVM
 
 def main():
     if len(sys.argv) < 2:
@@ -54,6 +55,28 @@ def main():
     print("\nREPORTE DE ERRORES SEMÁNTICOS")
     print("=" * 60)
     analizador.reporte.imprimir()
+
+    if not analizador.reporte.hay_errores():
+        generador_ci = GeneradorCuadruplos(analizador.tabla)
+        cuadruplos = generador_ci.visit(tree)
+
+        with open("archivos_generados/cuadruplos.txt", "w", encoding="utf-8") as f:
+            f.write("=" * 78 + "\n")
+            f.write(f"{'#':<4} {'OP':<10} {'ARG1':<18} {'ARG2':<18} {'RESULTADO':<18}\n")
+            f.write("-" * 78 + "\n")
+            for i, (op, a1, a2, res) in enumerate(cuadruplos):
+                f.write(f"{i:<4} {op:<10} {str(a1):<18} {str(a2):<18} {str(res):<18}\n")
+            f.write("=" * 78 + "\n")
+        print("Cuádruplos guardados en archivos_generados/cuadruplos.txt")
+
+        generador_llvm = GeneradorLLVM(cuadruplos, analizador.tabla)
+        llvm_ir = generador_llvm.generar()
+
+        with open("archivos_generados/salida.ll", "w", encoding="utf-8") as f:
+            f.write(llvm_ir)
+        print("IR guardado en archivos_generados/salida.ll")
+    else:
+        print("\nNo se genera código: hay errores semánticos.")
 
 
 if __name__ == '__main__':

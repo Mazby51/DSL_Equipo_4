@@ -3,7 +3,7 @@ from llvmlite.ir import Constant, IntType
 
 
 I32 = IntType(32)
-I8P = IntType(8).as_pointer()
+VOID = ir.VoidType()
 
 
 class GeneradorLLVM:
@@ -21,25 +21,24 @@ class GeneradorLLVM:
         self.labels = {}
         self.builder = None
         self.func_actual = None
-        self._declarar_printf()
+        self._declarar_funciones_hardware()
 
-    def _declarar_printf(self):
-        fnty = ir.FunctionType(I32, [I8P], var_arg=True)
-        self.printf = ir.Function(self.module, fnty, name="printf")
+    def _declarar_funciones_hardware(self):
+        # Declaraciones de funciones externas de Arduino
+        fnty_pinmode = ir.FunctionType(VOID, [I32, I32])
+        self.pinMode_func = ir.Function(self.module, fnty_pinmode, name="pinMode")
 
-    def _crear_string_global(self, texto):
-        nombre = f"str_{len(self.module.globals)}"
-        datos = bytearray(texto.encode("utf-8") + b"\x00")
-        tipo = ir.ArrayType(IntType(8), len(datos))
-        g = ir.GlobalVariable(self.module, tipo, name=nombre)
-        g.global_constant = True
-        g.initializer = Constant(tipo, datos)
-        return g
+        fnty_digitalwrite = ir.FunctionType(VOID, [I32, I32])
+        self.digitalWrite_func = ir.Function(self.module, fnty_digitalwrite, name="digitalWrite")
 
-    def _printf(self, formato):
-        fmt = self._crear_string_global(formato)
-        ptr = self.builder.gep(fmt, [Constant(I32, 0), Constant(I32, 0)])
-        self.builder.call(self.printf, [ptr])
+        fnty_digitalread = ir.FunctionType(I32, [I32])
+        self.digitalRead_func = ir.Function(self.module, fnty_digitalread, name="digitalRead")
+
+        fnty_delay = ir.FunctionType(VOID, [I32])
+        self.delay_func = ir.Function(self.module, fnty_delay, name="delay")
+
+        fnty_analogread = ir.FunctionType(I32, [I32])
+        self.analogRead_func = ir.Function(self.module, fnty_analogread, name="analogRead")
 
     def generar(self):
         fnty = ir.FunctionType(I32, [])
@@ -176,30 +175,35 @@ class GeneradorLLVM:
                 Constant(I32, a2 if isinstance(a2, int) else 0),
                 self.memoria[a1],
             )
-            self._printf(f"[decl] {a1} = {a2} ({res})\n")
 
         elif op == "config":
-            self._printf(f"[config] {a1} como {a2}\n")
+            pin_val = self._resolver(a1)
+            modo_val = Constant(I32, 1 if a2 == "salida" else 0)
+            self.builder.call(self.pinMode_func, [pin_val, modo_val])
 
         elif op == "write":
-            self._printf(f"[write] {a1} = {1 if a2 == 1 else 0}\n")
+            pin_val = self._resolver(a1)
+            val = Constant(I32, 1 if a2 == 1 else 0)
+            self.builder.call(self.digitalWrite_func, [pin_val, val])
 
         elif op == "read":
-            self.builder.store(Constant(I32, 0), self.memoria[res])
-            self._printf(f"[read] {a1} -> {res}\n")
+            pin_val = self._resolver(a1)
+            if isinstance(a1, str) and a1.startswith("A"):
+                leido = self.builder.call(self.analogRead_func, [pin_val])
+            else:
+                leido = self.builder.call(self.digitalRead_func, [pin_val])
+            self.builder.store(leido, self.memoria[res])
 
         elif op == "delay":
-            self._printf(f"[delay] {a1} ms\n")
+            ms_val = self._resolver(a1)
+            self.builder.call(self.delay_func, [ms_val])
 
         elif op == "var":
             val = self._resolver(a2)
             self.builder.store(val, self.memoria[a1])
 
         elif op == "print":
-            val = self._resolver(a1)
-            fmt = self._crear_string_global("%d\n")
-            ptr = self.builder.gep(fmt, [Constant(I32, 0), Constant(I32, 0)])
-            self.builder.call(self.printf, [ptr, val])
+            pass
 
         elif op == "=":
             val = self._resolver(a1)

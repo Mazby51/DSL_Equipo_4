@@ -1,6 +1,6 @@
-from ArduinoDSLVisitor import ArduinoDSLVisitor
-from ArduinoDSLParser import ArduinoDSLParser
-from tabla_simbolos import TablaSimbolos
+from gramatica.generados.ArduinoDSLVisitor import ArduinoDSLVisitor
+from gramatica.generados.ArduinoDSLParser import ArduinoDSLParser
+from gramatica.tabla_simbolos import TablaSimbolos
 
 
 class GeneradorCuadruplos(ArduinoDSLVisitor):
